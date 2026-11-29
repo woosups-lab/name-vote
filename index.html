@@ -187,7 +187,16 @@ dialog::backdrop{background:rgba(10,20,35,.5)}
 .props .pr{color:#3b4855;font-size:14px;white-space:pre-wrap}
 .props .pm{color:var(--muted);font-size:12px}
 .err{color:var(--bad);font-size:13px;min-height:1em}
-.decide-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.pickbar{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;background:#fff3cd;border:1.5px dashed #e0a213;border-radius:12px;padding:10px 14px;color:#5a3a00}
+/* 선정 모드: 카드가 반짝이고, 카드를 누르면 선정 */
+body.picking .card{cursor:pointer;border-color:#f0b429;animation:glow 1.4s ease-in-out infinite;position:relative}
+body.picking .card:hover{transform:translateY(-3px);transition:transform .15s}
+body.picking .card .zone{cursor:pointer}
+body.picking .card::after{content:"여기를 눌러 선정";position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:7;background:#f0b429;color:#3d2a00;font-weight:800;font-size:15px;padding:8px 18px;border-radius:99px;box-shadow:0 4px 12px rgba(120,80,0,.3);pointer-events:none;white-space:nowrap}
+body.picking .zone .ghost{display:none!important}
+body.picking .zone .hint{opacity:0}
+@keyframes glow{50%{box-shadow:0 0 0 6px rgba(240,180,41,.35),var(--shadow)}}
+@media (prefers-reduced-motion:reduce){body.picking .card{animation:none}}
 .decider{margin-top:16px;padding:16px 20px;border:1.5px solid #f0c24b;background:linear-gradient(180deg,#fffaf0,#fff)}
 .decider .dhead{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:10px}
 .dbadge{display:inline-block;background:#f0b429;color:#3d2a00;font-weight:800;font-size:13px;border-radius:99px;padding:3px 12px}
@@ -258,7 +267,7 @@ dialog::backdrop{background:rgba(10,20,35,.5)}
       <button class="btn danger" id="adClose2" type="button">투표 종료</button>
       <span class="sub" id="decState" style="margin:0"></span>
     </div>
-    <div class="decide-opts hidden" id="decOpts"></div>
+    <div class="pickbar hidden" id="pickBar"><b>👇 보드에서 최종 법인명 카드를 눌러 주세요</b><button class="btn sm" id="pickCancel" type="button">취소</button></div>
     <p class="sub" id="closeState"></p>
     <p class="err" id="decErr"></p>
   </section>
@@ -509,6 +518,7 @@ function renderBoard() {
         <span class="hint">여기를 눌러 스티커 붙이기</span><span class="st ghost"></span>
       </div>
     </article>`).join("");
+  b.querySelectorAll(".card").forEach(c => c.addEventListener("click", e => { if (pickMode) { e.stopPropagation(); e.preventDefault(); pickCard(c.dataset.id); } }, true));
   b.querySelectorAll(".zone").forEach(z => {
     const id = z.closest(".card").dataset.id, ghost = z.querySelector(".ghost");
     z.addEventListener("click", e => { const r = z.getBoundingClientRect(); stick(id, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, z); });
@@ -567,6 +577,7 @@ function renderStickers(popId) {
 /* ---------- 스티커 붙이기 ---------- */
 let busy = false;
 async function stick(optionId, x, y) {
+  if (pickMode) return pickCard(optionId);   // 키보드로 카드를 고른 경우
   const ph = phase();
   if (ph !== "open") return toast(ph === "before" ? "아직 투표 시작 전입니다." : "투표가 마감되었습니다.", true);
   if (busy) return;
@@ -715,8 +726,7 @@ function renderDecision(d) {
     : d.active ? `선정: <b>${esc(name)}</b> · 스티커 ${d.stickers}장 반영 중`
     : d.used ? `<b>${esc(name)}</b> 선정을 해지하고 50장을 회수했습니다. 다시 선정할 수 있습니다.`
     : "아직 선정하지 않았습니다";
-  $("#decOpts").innerHTML = poll.options.map(o => `<button class="btn" type="button" data-dec="${esc(o.id)}">${esc(o.no)} ${esc(o.name)}</button>`).join("");
-  if (!d || d.active) $("#decOpts").classList.add("hidden");
+  if (d?.active) setPick(false);
 }
 async function loadDecision() {
   $("#decErr").textContent = "";
@@ -724,18 +734,29 @@ async function loadDecision() {
   catch (e) { renderDecision(null); $("#decErr").textContent = decisionMsg(e); return null; }
 }
 const decisionMsg = e => /vote_admin_|function/.test(msg(e)) ? "서버에 선정 기능이 아직 없습니다. Supabase에서 update-decision.sql을 먼저 실행해 주세요." : msg(e);
+let pickMode = false;
+function setPick(on) {
+  pickMode = on;
+  document.body.classList.toggle("picking", on);
+  $("#pickBar").classList.toggle("hidden", !on);
+  $("#adDecide").textContent = on ? "선정 취소" : "최종 법인명 선정";
+  if (on) document.querySelector(".board")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 $("#adDecide").onclick = async () => {
+  if (pickMode) return setPick(false);
   const d = await loadDecision(); if (!d) return;
   if (d.active) return toast("이미 선정한 이름이 있습니다. 선택 해지 후 다시 선정해 주세요.", true);
-  $("#decOpts").classList.toggle("hidden");
+  setPick(true);
 };
-$("#decOpts").onclick = async e => {
-  const id = e.target.closest("[data-dec]")?.dataset.dec, o = id && poll.options.find(o => o.id === id);
-  if (!o || !confirm(`${o.no} ${o.name}을(를) 최종 법인명으로 선정할까요?\n스티커 50장이 붙습니다.`)) return;
-  $("#decErr").textContent = ""; $("#decOpts").querySelectorAll("button").forEach(b => b.disabled = true);
+$("#pickCancel").onclick = () => setPick(false);
+addEventListener("keydown", e => { if (e.key === "Escape" && pickMode && !dlg.open) setPick(false); });
+async function pickCard(id) {
+  const o = poll.options.find(o => o.id === id); if (!o) return;
+  if (!confirm(`${o.no} ${o.name}을(를) 최종 법인명으로 선정할까요?\n스티커 50장이 붙습니다.`)) return;
+  setPick(false); $("#decErr").textContent = "";
   try { renderDecision(await api.admin.decide(id)); refresh(); toast(`${o.no} ${o.name}에 스티커 50장을 붙였습니다!`); }
   catch (err) { $("#decErr").textContent = decisionMsg(err); loadDecision(); }
-};
+}
 function renderCloseBtn() {
   const closed = phase() === "closed";
   $("#adClose2").disabled = closed;
@@ -755,7 +776,7 @@ $("#adRevoke").onclick = async () => {
   if (!d.active) return toast("지금 반영 중인 선정이 없습니다.", true);
   if (!confirm("선택을 해지할까요?\n선정으로 붙인 스티커 50장을 모두 회수합니다. 회수한 뒤 다시 선정할 수 있습니다.")) return;
   $("#decErr").textContent = "";
-  try { renderDecision(await api.admin.revoke()); $("#decOpts").classList.remove("hidden"); refresh(); toast("선택을 해지하고 스티커 50장을 회수했습니다. 다시 선정할 수 있습니다."); }
+  try { renderDecision(await api.admin.revoke()); refresh(); toast("선택을 해지하고 스티커 50장을 회수했습니다. 다시 선정하려면 최종 법인명 선정을 누르세요."); }
   catch (err) { $("#decErr").textContent = decisionMsg(err); loadDecision(); }
 };
 $("#adCopyProps").onclick = () => copy(lastProps.map((p, i) => `${i + 1}. ${p.name}${p.reason ? ` - ${p.reason}` : ""} (${p.proposer || "이름 없음"}, ${fmt(p.created_at)})`).join("\n") || "받은 제안 없음", "제안 목록을 복사했습니다.");
