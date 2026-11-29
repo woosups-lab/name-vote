@@ -8,6 +8,8 @@
 - 투표 결과는 법인명 선정에 참고만 합니다. 가장 많이 받은 이름이 반드시 선정되는 것은 아닙니다.
 - 새 이름 제안은 투표 대상이 아니며 관리자만 볼 수 있습니다.
 - 관리자는 화면 맨 아래 `관리자`에서 투표 기간을 정하고 제안을 확인합니다.
+- 관리자는 `법인명 선정`으로 한 후보를 고를 수 있습니다. 고른 후보에 50표가 더해지며, 보드에는 직원 스티커와 따로
+  `★ 관리자 선정 +50표`로 표시됩니다. `다시 선택`을 누르면 선정이 취소되고 다시 고를 수 있습니다.
 
 ## 구성
 
@@ -17,6 +19,7 @@
 | `og.png` | 카톡·메일 링크 미리보기 이미지 |
 | `vendor/supabase.js` | Supabase 클라이언트 |
 | `supabase/schema.sql` | 서버 구조와 권한 규칙 |
+| `supabase/update-decision.sql` | 관리자 법인명 선정 기능 추가분 (이미 schema.sql을 실행한 서버용) |
 | `scripts/serve.mjs` | 개발용 서버 (`node scripts/serve.mjs`, http://localhost:8123/) |
 | `.github/workflows/deploy.yml` | GitHub Pages 배포 |
 

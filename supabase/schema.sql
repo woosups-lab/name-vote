@@ -197,6 +197,29 @@ grant execute on function public.vote_place(text, text, text, real, real, int, t
   public.vote_mine(text, text), public.vote_propose(text, text, text, text, text) to anon, authenticated;
 grant execute on function public.vote_admin_stats(text) to authenticated;
 
+-- 관리자 법인명 선정 (+50표): 보드에 '관리자 선정'으로 따로 표시
+alter table public.vote_polls add column if not exists decided_option text;
+alter table public.vote_polls add column if not exists decided_weight int not null default 50;
+alter table public.vote_polls add column if not exists decided_at timestamptz;
+
+-- p_option에 후보 id를 주면 선정, null이면 선정 취소
+create or replace function public.vote_decide(p_poll text, p_option text)
+returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.vote_is_admin() then raise exception '관리자만 선정할 수 있습니다'; end if;
+  if p_option is not null and not exists (
+    select 1 from public.vote_polls, jsonb_array_elements(options) o where id = p_poll and o ->> 'id' = p_option) then
+    raise exception '후보를 찾을 수 없습니다';
+  end if;
+  update public.vote_polls set decided_option = p_option, decided_at = case when p_option is null then null else now() end
+   where id = p_poll;
+  if not found then raise exception '투표를 찾을 수 없습니다'; end if;
+end $$;
+revoke all on function public.vote_decide(text, text) from public, anon;
+grant execute on function public.vote_decide(text, text) to authenticated;
+
 -- 실시간 표시: 스티커와 기간 변경을 화면에 바로 보낸다
 do $$
 begin
