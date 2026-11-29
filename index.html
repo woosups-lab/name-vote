@@ -111,13 +111,6 @@ button{cursor:pointer}
 .zone:focus-visible{border-color:var(--blue)}
 .zone .hint{position:absolute;inset:0;display:grid;place-items:center;color:#a88f62;font-weight:700;font-size:14px;pointer-events:none;transition:opacity .3s;text-align:center;padding:0 12px}
 .zone.has .hint{opacity:0}
-.card.decided{border-color:#f0b429}
-.count.dec{background:#fff7e0;border-color:#f0c24b}
-.count.dec b{color:#b7791f}
-.stamp{position:absolute;right:12px;top:10px;z-index:6;pointer-events:none;width:86px;height:86px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
-  background:radial-gradient(circle at 35% 30%,#ffe08a,#f0b429 60%,#d69212);color:#5a3a00;font-weight:800;font-size:13.5px;line-height:1.2;
-  box-shadow:0 3px 8px rgba(120,80,0,.35),inset 0 0 0 3px rgba(255,255,255,.55);transform:rotate(-10deg);animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
-.stamp small{font-size:12px;font-weight:800}
 .zone.closed{cursor:not-allowed;filter:saturate(.85)}
 .zone .ghost{position:absolute;opacity:.45;pointer-events:none;display:none}
 .zone:hover .ghost.show{display:block}
@@ -143,10 +136,6 @@ button{cursor:pointer}
 .bar .fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#2f8ce0,#0a6cc2);width:0;transition:width .6s cubic-bezier(.2,.8,.2,1)}
 .bar .num{text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
 .bar .num b{font-size:16px}
-.bar .fill.dec{background:linear-gradient(90deg,#2f8ce0 0,#0a6cc2 var(--s),#f0b429 var(--s),#d69212 100%)}
-.bar .sub2{display:block;font-size:12px;font-weight:600;color:#a0740f}
-.pill.dec{background:rgba(240,180,41,.22);border-color:rgba(240,180,41,.55)}
-.decide-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 
 /* 제안 */
 .propose{margin-top:18px;padding:20px}
@@ -190,6 +179,7 @@ dialog::backdrop{background:rgba(10,20,35,.5)}
 .props .pr{color:#3b4855;font-size:14px;white-space:pre-wrap}
 .props .pm{color:var(--muted);font-size:12px}
 .err{color:var(--bad);font-size:13px;min-height:1em}
+.decide-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .hidden{display:none!important}
 
 @media (max-width:980px){.guide{grid-template-columns:1fr 1fr}}
@@ -220,7 +210,6 @@ dialog::backdrop{background:rgba(10,20,35,.5)}
     <div class="pills">
       <span class="pill"><i class="led" id="led"></i><span id="statusText">불러오는 중…</span></span>
       <span class="pill">지금까지 붙은 스티커 <b id="total">0</b>장</span>
-      <span class="pill dec hidden" id="decPill">★ 관리자 선정 <b id="decText"></b></span>
     </div>
   </div>
 </header>
@@ -258,7 +247,7 @@ dialog::backdrop{background:rgba(10,20,35,.5)}
 
   <section class="panel tally" aria-label="투표 현황">
     <h2>투표 현황</h2>
-    <p class="sub">실시간으로 갱신됩니다. 마감 전까지 언제든 확인할 수 있습니다.<span class="hidden" id="decNote"> 노란색 부분은 관리자 선정으로 더해진 표입니다.</span></p>
+    <p class="sub">실시간으로 갱신됩니다. 마감 전까지 언제든 확인할 수 있습니다.</p>
     <div id="bars"></div>
   </section>
 
@@ -303,9 +292,9 @@ dialog::backdrop{background:rgba(10,20,35,.5)}
       <p class="err" id="adErr"></p>
     </div>
     <div>
-      <h4>법인명 선정</h4>
-      <p class="sub" style="margin:0 0 8px">선정한 이름에 50표가 더해지고, 보드에는 직원 스티커와 따로 '관리자 선정'으로 표시됩니다. 다시 선택을 누르면 선정이 취소됩니다.</p>
-      <div class="row" style="align-items:center"><button class="btn primary" id="adDecide" type="button">법인명 선정</button><button class="btn" id="adRedo" type="button">다시 선택</button><span class="sub" id="decState" style="margin:0"></span></div>
+      <h4>최종 법인명 선정</h4>
+      <p class="sub" style="margin:0 0 8px">선정한 이름에 스티커 50장이 무작위 위치로 붙습니다. 선택 해지를 누르면 그 50장을 모두 회수합니다. 50장은 한 번만 쓸 수 있습니다.</p>
+      <div class="row" style="align-items:center"><button class="btn primary" id="adDecide" type="button" disabled>법인명 선정</button><button class="btn" id="adRevoke" type="button" disabled>선택 해지</button><span class="sub" id="decState" style="margin:0">확인 중…</span></div>
       <div class="decide-opts hidden" id="decOpts"></div>
       <p class="err" id="decErr"></p>
     </div>
@@ -386,7 +375,9 @@ function supabaseBackend(cfg) {
       stats: () => rpc("vote_admin_stats", { p_poll: POLL }),
       async proposals() { const { data, error } = await sb.from("vote_proposals").select("*").eq("poll_id", POLL).order("created_at", { ascending: false }); if (error) throw error; return data; },
       async delProposal(id) { const { error } = await sb.from("vote_proposals").delete().eq("id", id); if (error) throw error; },
-      decide: id => rpc("vote_decide", { p_poll: POLL, p_option: id }),
+      decision: () => rpc("vote_admin_decision", { p_poll: POLL }),
+      decide: id => rpc("vote_admin_decide", { p_poll: POLL, p_option: id }),
+      revoke: () => rpc("vote_admin_revoke", { p_poll: POLL }),
     },
   };
 }
@@ -415,7 +406,16 @@ async function demoBackend() {
       async setPeriod(a, b) { db.poll.opens_at = a; db.poll.closes_at = b; save(); on?.poll(db.poll); },
       stats: async () => ({ stickers: db.stickers.length, devices: Object.keys(db.devices).length, suspect: 0 }),
       proposals: async () => db.proposals, async delProposal(id) { db.proposals = db.proposals.filter(p => p.id !== id); save(); },
-      async decide(id) { db.poll.decided_option = id; db.poll.decided_weight = 50; db.poll.decided_at = id ? new Date().toISOString() : null; save(); on?.poll(db.poll); },
+      async decision() { const d = db.decision; return d ? { used: true, active: d.active, option_id: d.option_id, stickers: db.stickers.filter(s => d.ids.includes(s.id)).length } : { used: false, active: false }; },
+      async decide(id) {
+        if (db.decision) throw new Error("선정 50장은 한 번만 쓸 수 있습니다");
+        const ids = []; for (let i = 0; i < 50; i++) { const s = { id: "a" + Date.now() + i, option_id: id, x: .05 + Math.random() * .9, y: .1 + Math.random() * .8, color: Math.floor(Math.random() * COLORS) }; db.stickers.push(s); ids.push(s.id); }
+        db.decision = { option_id: id, ids, active: true }; save(); on?.reload(); return this.decision();
+      },
+      async revoke() {
+        const d = db.decision; if (!d?.active) throw new Error("반영 중인 선정이 없습니다");
+        db.stickers = db.stickers.filter(s => !d.ids.includes(s.id)); d.active = false; save(); on?.reload(); return this.decision();
+      },
     },
   };
 }
@@ -459,7 +459,7 @@ function renderBoard() {
   b.innerHTML = poll.options.map(o => `
     <article class="card" data-id="${esc(o.id)}">
       <div class="card-head"><span class="no">[${esc(o.no)}]</span><span class="tag">${esc(o.tagline)}</span>
-        <span class="count" title="득표"><b>0</b><small>표</small></span></div>
+        <span class="count" title="붙은 스티커"><b>0</b><small>장</small></span></div>
       <div class="card-body">
         <h3 class="name">${esc(o.name)}</h3>
         <div class="en">${esc(o.en)}</div>
@@ -481,8 +481,8 @@ function renderBoard() {
     });
   });
   $("#bars").innerHTML = poll.options.map(o => `
-    <div class="bar" data-id="${esc(o.id)}"><div class="lbl"><em>${esc(o.no)}</em>${esc(o.name)}<span class="sub2"></span></div>
-      <div class="track"><div class="fill"></div></div><div class="num"><b>0</b>표 · <span>0</span>%</div></div>`).join("");
+    <div class="bar" data-id="${esc(o.id)}"><div class="lbl"><em>${esc(o.no)}</em>${esc(o.name)}</div>
+      <div class="track"><div class="fill"></div></div><div class="num"><b>0</b>장 · <span>0</span>%</div></div>`).join("");
   renderStickers(); renderStatus();
 }
 
@@ -504,36 +504,22 @@ function renderStickers(popId) {
   document.querySelectorAll(".zone .st:not(.ghost)").forEach(el => { const s = stickers.get(el.dataset.id); if (!s || zones[s.option_id] !== el.parentNode) el.remove(); });
   const counts = {};
   for (const s of stickers.values()) { const z = zones[s.option_id]; if (!z) continue; counts[s.option_id] = (counts[s.option_id] || 0) + 1; placeEl(z, s, s.id === popId); }
-  /* 관리자 선정: 고른 후보에 decided_weight표를 더하되 스티커와 따로 표시 */
-  const dec = poll.decided_option && poll.options.some(o => o.id === poll.decided_option) ? poll.decided_option : null, w = dec ? (poll.decided_weight || 50) : 0;
-  const score = id => (counts[id] || 0) + (id === dec ? w : 0);
-  const stickerTotal = Object.values(counts).reduce((a, b) => a + b, 0), total = stickerTotal + w;
-  const max = Math.max(1, ...poll.options.map(o => score(o.id)));
+  const total = Object.values(counts).reduce((a, b) => a + b, 0), max = Math.max(1, ...Object.values(counts));
   const mine = mineId && stickers.get(mineId);
   document.querySelectorAll(".card").forEach(c => {
-    const id = c.dataset.id, n = score(id), b = c.querySelector(".count"), z = c.querySelector(".zone"), isDec = id === dec;
+    const id = c.dataset.id, n = counts[id] || 0, b = c.querySelector(".count");
     if (b.firstChild.textContent !== String(n)) { b.firstChild.textContent = n; if (lastCounts[id] !== undefined) { b.classList.remove("bump"); void b.offsetWidth; b.classList.add("bump"); } }
-    b.classList.toggle("dec", isDec); b.title = isDec ? `스티커 ${counts[id] || 0}표 + 관리자 선정 ${w}표` : "득표";
-    z.classList.toggle("has", n > 0);
-    let stamp = z.querySelector(".stamp");
-    if (isDec && !stamp) { stamp = document.createElement("div"); stamp.className = "stamp"; z.appendChild(stamp); }
-    if (isDec) stamp.innerHTML = `★ 관리자<br>선정<small>+${w}표</small>`; else stamp?.remove();
-    c.classList.toggle("decided", isDec);
+    c.querySelector(".zone").classList.toggle("has", n > 0);
     c.classList.toggle("picked", !!mine && mine.option_id === id);
   });
   document.querySelectorAll(".bar").forEach(bar => {
-    const id = bar.dataset.id, n = score(id), isDec = id === dec, f = bar.querySelector(".fill");
-    f.style.width = (n / max * 100) + "%";
-    f.classList.toggle("dec", isDec); f.style.setProperty("--s", n ? ((counts[id] || 0) / n * 100) + "%" : "0%");
-    bar.querySelector(".sub2").textContent = isDec ? `스티커 ${counts[id] || 0} + 관리자 선정 ${w}` : "";
+    const n = counts[bar.dataset.id] || 0;
+    bar.querySelector(".fill").style.width = (n / max * 100) + "%";
     bar.querySelector(".num b").textContent = n;
     bar.querySelector(".num span").textContent = total ? Math.round(n / total * 100) : 0;
   });
-  lastCounts = Object.fromEntries(poll.options.map(o => [o.id, score(o.id)]));
-  $("#total").textContent = stickerTotal;
-  const d = dec && poll.options.find(o => o.id === dec);
-  $("#decPill").classList.toggle("hidden", !d); $("#decNote").classList.toggle("hidden", !d);
-  if (d) $("#decText").textContent = `${d.no} ${d.name} +${w}표`;
+  lastCounts = counts;
+  $("#total").textContent = total;
   const o = mine && poll.options.find(o => o.id === mine.option_id);
   $("#mineText").innerHTML = o ? `내 스티커: <b>${esc(o.no)} ${esc(o.name)}</b>` : "아직 스티커를 붙이지 않았습니다";
   $("#btnRemove").classList.toggle("hidden", !o);
@@ -589,7 +575,7 @@ function renderSwatches() {
 const handlers = {
   sticker(s) { if (!s || s.poll_id && s.poll_id !== POLL) return; const isNew = !stickers.has(s.id); stickers.set(s.id, { id: s.id, option_id: s.option_id, x: s.x, y: s.y, color: s.color }); renderStickers(isNew ? s.id : null); },
   gone(id) { if (stickers.delete(id)) { if (id === mineId) mineId = null; renderStickers(); } },
-  poll(p) { poll = { ...poll, ...p }; renderStatus(); renderStickers(); if (dlg.open) renderDecideAdmin(); },
+  poll(p) { poll = { ...poll, ...p }; renderStatus(); },
   status(s) { live = s; renderStatus(); if (s === "off") setTimeout(refresh, 3000); },
   reload() { refresh(); },
 };
@@ -646,7 +632,7 @@ async function showAdmin() {
   $("#loginBox").classList.toggle("hidden", ok); $("#adminBox").classList.toggle("hidden", !ok);
   if (!ok) return;
   $("#adOpen").value = toKst(poll?.opens_at); $("#adClose").value = toKst(poll?.closes_at); $("#adErr").textContent = "";
-  renderDecideAdmin();
+  loadDecision();
   loadAdminData();
 }
 let lastProps = [];
@@ -679,34 +665,38 @@ $("#props").onclick = async e => {
   try { await api.admin.delProposal(id); loadAdminData(); } catch (err) { toast(msg(err), true); }
 };
 $("#adReload").onclick = loadAdminData;
-function renderDecideAdmin() {
-  if (!poll) return;
-  const d = poll.decided_option && poll.options.find(o => o.id === poll.decided_option);
-  $("#decState").innerHTML = d ? `선정: <b>${esc(d.no)} ${esc(d.name)}</b> (+${poll.decided_weight || 50}표 반영 중)` : "아직 선정하지 않았습니다";
-  $("#adDecide").disabled = !!d; $("#adRedo").disabled = !d;
+
+/* 최종 법인명 선정: 스티커 50장을 붙이고, 선택 해지로 회수 (한 번만) */
+function renderDecision(d) {
+  const o = d?.option_id && poll.options.find(o => o.id === d.option_id), name = o ? `${o.no} ${o.name}` : "";
+  $("#adDecide").disabled = !d || d.used;
+  $("#adRevoke").disabled = !d?.active;
+  $("#decState").innerHTML = !d ? "확인 중…"
+    : d.active ? `선정: <b>${esc(name)}</b> · 스티커 ${d.stickers}장 반영 중`
+    : d.used ? `<b>${esc(name)}</b> 선정을 해지하고 50장을 회수했습니다. 50장은 다시 쓸 수 없고, 이제 일반 스티커 1장으로 투표할 수 있습니다.`
+    : "아직 선정하지 않았습니다 (50장 1회)";
   $("#decOpts").innerHTML = poll.options.map(o => `<button class="btn" type="button" data-dec="${esc(o.id)}">${esc(o.no)} ${esc(o.name)}</button>`).join("");
-  if (d) $("#decOpts").classList.add("hidden");
+  if (!d || d.used) $("#decOpts").classList.add("hidden");
 }
-async function setDecision(id) {
+async function loadDecision() {
   $("#decErr").textContent = "";
-  try {
-    await api.admin.decide(id);
-    poll = { ...poll, decided_option: id, decided_at: id ? new Date().toISOString() : null };
-    renderStickers(); renderDecideAdmin(); return true;
-  } catch (e) {
-    $("#decErr").textContent = /vote_decide|function/.test(msg(e)) ? "서버에 선정 기능이 아직 없습니다. Supabase에서 update-decision.sql을 먼저 실행해 주세요." : msg(e);
-    return false;
-  }
+  try { renderDecision(await api.admin.decision()); }
+  catch (e) { renderDecision(null); $("#decState").textContent = ""; $("#decErr").textContent = decisionMsg(e); }
 }
+const decisionMsg = e => /vote_admin_|function/.test(msg(e)) ? "서버에 선정 기능이 아직 없습니다. Supabase에서 update-decision.sql을 먼저 실행해 주세요." : msg(e);
 $("#adDecide").onclick = () => $("#decOpts").classList.toggle("hidden");
 $("#decOpts").onclick = async e => {
   const id = e.target.closest("[data-dec]")?.dataset.dec, o = id && poll.options.find(o => o.id === id);
-  if (!o || !confirm(`${o.no} ${o.name}을(를) 법인명으로 선정하고 50표를 반영할까요?`)) return;
-  if (await setDecision(id)) toast(`${o.no} ${o.name}을(를) 선정했습니다. 50표가 반영되었습니다.`);
+  if (!o || !confirm(`${o.no} ${o.name}을(를) 최종 법인명으로 선정할까요?\n스티커 50장이 붙습니다. 50장은 한 번만 쓸 수 있습니다.`)) return;
+  $("#decErr").textContent = ""; $("#decOpts").querySelectorAll("button").forEach(b => b.disabled = true);
+  try { renderDecision(await api.admin.decide(id)); refresh(); loadAdminData(); toast(`${o.no} ${o.name}에 스티커 50장을 붙였습니다!`); }
+  catch (err) { $("#decErr").textContent = decisionMsg(err); loadDecision(); }
 };
-$("#adRedo").onclick = async () => {
-  if (!confirm("선정을 취소하고 다시 선택할까요? 반영된 50표가 빠집니다.")) return;
-  if (await setDecision(null)) { $("#decOpts").classList.remove("hidden"); toast("선정을 취소했습니다. 다시 선택해 주세요."); }
+$("#adRevoke").onclick = async () => {
+  if (!confirm("선택을 해지할까요?\n선정으로 붙인 스티커 50장을 모두 회수하며, 50장은 다시 쓸 수 없습니다.")) return;
+  $("#decErr").textContent = "";
+  try { renderDecision(await api.admin.revoke()); refresh(); loadAdminData(); toast("선택을 해지하고 스티커 50장을 회수했습니다."); }
+  catch (err) { $("#decErr").textContent = decisionMsg(err); loadDecision(); }
 };
 $("#adCopyProps").onclick = () => copy(lastProps.map((p, i) => `${i + 1}. ${p.name}${p.reason ? ` - ${p.reason}` : ""} (${p.proposer || "이름 없음"}, ${fmt(p.created_at)})`).join("\n") || "받은 제안 없음", "제안 목록을 복사했습니다.");
 $("#adLogout").onclick = async () => { await api.admin.signOut(); showAdmin(); };
