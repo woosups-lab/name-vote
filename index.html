@@ -188,6 +188,13 @@ dialog::backdrop{background:rgba(10,20,35,.5)}
 .props .pm{color:var(--muted);font-size:12px}
 .err{color:var(--bad);font-size:13px;min-height:1em}
 .decide-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.decider{margin-top:16px;padding:16px 20px;border:1.5px solid #f0c24b;background:linear-gradient(180deg,#fffaf0,#fff)}
+.decider .dhead{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:10px}
+.dbadge{display:inline-block;background:#f0b429;color:#3d2a00;font-weight:800;font-size:13px;border-radius:99px;padding:3px 12px}
+.btn.gold{background:#f0b429;border-color:#e0a213;color:#3d2a00}
+.btn.gold:hover{background:#e6a817}
+.decider .err:empty,.decider #closeState:empty{display:none}
+.decider #closeState{margin:8px 0 0}
 .hidden{display:none!important}
 
 @media (max-width:980px){.guide{grid-template-columns:1fr 1fr}}
@@ -241,6 +248,19 @@ dialog::backdrop{background:rgba(10,20,35,.5)}
       <button class="btn primary" id="btnCopy" type="button">링크 복사</button>
       <button class="btn kakao" id="btnCopyMsg" type="button">카톡용 문구 복사</button>
     </div>
+  </section>
+
+  <section class="panel decider" aria-label="최종 결정권자">
+    <div class="dhead"><span class="dbadge">★ 최종 결정권자</span><span class="sub" style="margin:0">최종 결정권자께서 직접 눌러 주세요!</span></div>
+    <div class="row" style="align-items:center">
+      <button class="btn gold" id="adDecide" type="button">최종 법인명 선정</button>
+      <button class="btn" id="adRevoke" type="button">선택 해지</button>
+      <button class="btn danger" id="adClose2" type="button">투표 종료</button>
+      <span class="sub" id="decState" style="margin:0"></span>
+    </div>
+    <div class="decide-opts hidden" id="decOpts"></div>
+    <p class="sub" id="closeState"></p>
+    <p class="err" id="decErr"></p>
   </section>
 
   <div class="mybar">
@@ -298,18 +318,6 @@ dialog::backdrop{background:rgba(10,20,35,.5)}
       </div>
       <p class="sub" style="margin:6px 0 0">비워 두면 시작은 바로, 마감은 없음입니다. 저장하면 모든 사람 화면에 바로 반영됩니다.</p>
       <p class="err" id="adErr"></p>
-    </div>
-    <div>
-      <h4>투표 종료</h4>
-      <p class="sub" style="margin:0 0 8px">누르는 즉시 투표가 끝나고, 보드를 보고 있는 모든 사람 화면에 투표 종료가 표시됩니다. 다시 열려면 위 마감 시각을 뒤로 바꾸면 됩니다.</p>
-      <div class="row" style="align-items:center"><button class="btn danger" id="adClose2" type="button">투표 종료</button><span class="sub" id="closeState" style="margin:0"></span></div>
-    </div>
-    <div>
-      <h4>최종 법인명 선정</h4>
-      <p class="sub" style="margin:0 0 8px">선정한 이름에 스티커 50장이 무작위 위치로 붙습니다. 50장은 한 번에 한 이름에만 붙일 수 있고, 선택 해지를 누르면 모두 회수한 뒤 다시 선정할 수 있습니다.</p>
-      <div class="row" style="align-items:center"><button class="btn primary" id="adDecide" type="button" disabled>법인명 선정</button><button class="btn" id="adRevoke" type="button" disabled>선택 해지</button><span class="sub" id="decState" style="margin:0">확인 중…</span></div>
-      <div class="decide-opts hidden" id="decOpts"></div>
-      <p class="err" id="decErr"></p>
     </div>
     <div>
       <h4>참여 현황</h4>
@@ -482,6 +490,7 @@ function renderStatus() {
     z.querySelector(".hint").textContent = ph === "open" ? "여기를 눌러 스티커 붙이기" : ph === "before" ? "투표 시작 전입니다" : "투표가 마감되었습니다";
   });
   $("#btnRemove").disabled = ph !== "open";
+  renderCloseBtn();
 }
 
 function renderBoard() {
@@ -602,10 +611,11 @@ function renderSwatches() {
 }
 
 /* ---------- 실시간 ---------- */
+let decT; const decisionSoon = () => { clearTimeout(decT); decT = setTimeout(loadDecision, 800); };
 const handlers = {
-  sticker(s) { if (!s || s.poll_id && s.poll_id !== POLL) return; const isNew = !stickers.has(s.id); stickers.set(s.id, { id: s.id, option_id: s.option_id, x: s.x, y: s.y, color: s.color }); renderStickers(isNew ? s.id : null); },
-  gone(id) { if (stickers.delete(id)) { if (id === mineId) mineId = null; renderStickers(); } },
-  poll(p) { poll = { ...poll, ...p }; renderStatus(); if (dlg.open) renderCloseBtn(); },
+  sticker(s) { if (!s || s.poll_id && s.poll_id !== POLL) return; const isNew = !stickers.has(s.id); stickers.set(s.id, { id: s.id, option_id: s.option_id, x: s.x, y: s.y, color: s.color }); renderStickers(isNew ? s.id : null); if (isNew) decisionSoon(); },
+  gone(id) { if (stickers.delete(id)) { if (id === mineId) mineId = null; renderStickers(); decisionSoon(); } },
+  poll(p) { poll = { ...poll, ...p }; renderStatus(); },
   status(s) { live = s; renderStatus(); if (s === "off") setTimeout(refresh, 3000); },
   reload() { refresh(); },
 };
@@ -617,6 +627,7 @@ async function refresh() {
     poll = p; mineId = mine || null;
     stickers.clear(); for (const s of list) stickers.set(s.id, s);
     if (optsChanged) renderBoard(); else { renderStickers(); renderStatus(); }
+    decisionSoon();
   } catch (e) { console.warn("새로고침 실패", e); }
 }
 
@@ -662,7 +673,6 @@ async function showAdmin() {
   $("#loginBox").classList.toggle("hidden", ok); $("#adminBox").classList.toggle("hidden", !ok);
   if (!ok) return;
   $("#adOpen").value = toKst(poll?.opens_at); $("#adClose").value = toKst(poll?.closes_at); $("#adErr").textContent = "";
-  loadDecision(); renderCloseBtn();
   loadAdminData();
 }
 let lastProps = [];
@@ -681,7 +691,9 @@ $("#btnAdmin").onclick = () => { dlg.showModal(); showAdmin(); };
 $("#dlgClose").onclick = () => dlg.close();
 $("#loginBox").onsubmit = async e => {
   e.preventDefault(); $("#loginErr").textContent = "";
-  try { await api.admin.signIn($("#adEmail").value.trim(), $("#adPw").value); $("#adPw").value = ""; showAdmin(); }
+  try {
+    await api.admin.signIn($("#adEmail").value.trim(), $("#adPw").value); $("#adPw").value = ""; showAdmin();
+  }
   catch (err) { $("#loginErr").textContent = msg(err); }
 };
 $("#adSave").onclick = async () => {
@@ -696,12 +708,10 @@ $("#props").onclick = async e => {
 };
 $("#adReload").onclick = loadAdminData;
 
-/* 최종 법인명 선정: 스티커 50장을 붙이고, 선택 해지로 회수 (한 번만) */
+/* 최종 법인명 선정: 스티커 50장을 붙이고, 선택 해지로 회수 (한 번에 한 이름) */
 function renderDecision(d) {
   const o = d?.option_id && poll.options.find(o => o.id === d.option_id), name = o ? `${o.no} ${o.name}` : "";
-  $("#adDecide").disabled = !d || d.active;
-  $("#adRevoke").disabled = !d?.active;
-  $("#decState").innerHTML = !d ? "확인 중…"
+  $("#decState").innerHTML = !d ? ""
     : d.active ? `선정: <b>${esc(name)}</b> · 스티커 ${d.stickers}장 반영 중`
     : d.used ? `<b>${esc(name)}</b> 선정을 해지하고 50장을 회수했습니다. 다시 선정할 수 있습니다.`
     : "아직 선정하지 않았습니다";
@@ -710,16 +720,20 @@ function renderDecision(d) {
 }
 async function loadDecision() {
   $("#decErr").textContent = "";
-  try { renderDecision(await api.admin.decision()); }
-  catch (e) { renderDecision(null); $("#decState").textContent = ""; $("#decErr").textContent = decisionMsg(e); }
+  try { const d = await api.admin.decision(); renderDecision(d); return d; }
+  catch (e) { renderDecision(null); $("#decErr").textContent = decisionMsg(e); return null; }
 }
 const decisionMsg = e => /vote_admin_|function/.test(msg(e)) ? "서버에 선정 기능이 아직 없습니다. Supabase에서 update-decision.sql을 먼저 실행해 주세요." : msg(e);
-$("#adDecide").onclick = () => $("#decOpts").classList.toggle("hidden");
+$("#adDecide").onclick = async () => {
+  const d = await loadDecision(); if (!d) return;
+  if (d.active) return toast("이미 선정한 이름이 있습니다. 선택 해지 후 다시 선정해 주세요.", true);
+  $("#decOpts").classList.toggle("hidden");
+};
 $("#decOpts").onclick = async e => {
   const id = e.target.closest("[data-dec]")?.dataset.dec, o = id && poll.options.find(o => o.id === id);
   if (!o || !confirm(`${o.no} ${o.name}을(를) 최종 법인명으로 선정할까요?\n스티커 50장이 붙습니다.`)) return;
   $("#decErr").textContent = ""; $("#decOpts").querySelectorAll("button").forEach(b => b.disabled = true);
-  try { renderDecision(await api.admin.decide(id)); refresh(); loadAdminData(); toast(`${o.no} ${o.name}에 스티커 50장을 붙였습니다!`); }
+  try { renderDecision(await api.admin.decide(id)); refresh(); toast(`${o.no} ${o.name}에 스티커 50장을 붙였습니다!`); }
   catch (err) { $("#decErr").textContent = decisionMsg(err); loadDecision(); }
 };
 function renderCloseBtn() {
@@ -733,13 +747,15 @@ $("#adClose2").onclick = async () => {
     const t = await api.admin.close();
     handlers.poll({ closes_at: t });
     $("#adClose").value = toKst(t);
-    dlg.close();
+    if (dlg.open) dlg.close();
   } catch (e) { toast(msg(e), true); renderCloseBtn(); }
 };
 $("#adRevoke").onclick = async () => {
+  const d = await loadDecision(); if (!d) return;
+  if (!d.active) return toast("지금 반영 중인 선정이 없습니다.", true);
   if (!confirm("선택을 해지할까요?\n선정으로 붙인 스티커 50장을 모두 회수합니다. 회수한 뒤 다시 선정할 수 있습니다.")) return;
   $("#decErr").textContent = "";
-  try { renderDecision(await api.admin.revoke()); $("#decOpts").classList.remove("hidden"); refresh(); loadAdminData(); toast("선택을 해지하고 스티커 50장을 회수했습니다. 다시 선정할 수 있습니다."); }
+  try { renderDecision(await api.admin.revoke()); $("#decOpts").classList.remove("hidden"); refresh(); toast("선택을 해지하고 스티커 50장을 회수했습니다. 다시 선정할 수 있습니다."); }
   catch (err) { $("#decErr").textContent = decisionMsg(err); loadDecision(); }
 };
 $("#adCopyProps").onclick = () => copy(lastProps.map((p, i) => `${i + 1}. ${p.name}${p.reason ? ` - ${p.reason}` : ""} (${p.proposer || "이름 없음"}, ${fmt(p.created_at)})`).join("\n") || "받은 제안 없음", "제안 목록을 복사했습니다.");
@@ -767,6 +783,7 @@ function toast(t, bad) { const el = $("#toast"); el.textContent = t; el.classNam
     await refresh();
     if (!poll) throw new Error("투표가 준비되지 않았습니다. 관리자에게 문의해 주세요.");
     api.subscribe(handlers);
+    loadDecision();   // 결정권자 칸의 선정 상태
   } catch (e) {
     $("#statusText").textContent = msg(e); $("#led").className = "led off";
     $("#board").innerHTML = `<div class="panel" style="padding:24px;grid-column:1/-1">${esc(msg(e))}</div>`;

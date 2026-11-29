@@ -197,7 +197,7 @@ grant execute on function public.vote_place(text, text, text, real, real, int, t
   public.vote_mine(text, text), public.vote_propose(text, text, text, text, text) to anon, authenticated;
 grant execute on function public.vote_admin_stats(text) to authenticated;
 
--- 최종 법인명 선정: 관리자가 고른 후보에 일반 스티커 50장을 무작위 위치로 붙인다.
+-- 최종 법인명 선정: 보드의 '최종 결정권자' 버튼으로 고른 후보에 일반 스티커 50장을 무작위 위치로 붙인다.
 -- 어느 스티커가 선정분인지는 비공개 표(vote_decisions)에만 남아, 보드에서는 일반 스티커와 똑같이 보인다.
 -- 50장은 한 번에 한 이름에만 붙일 수 있다. 선택 해지를 하면 그 50장을 모두 회수하고, 그 뒤 다시 선정할 수 있다.
 create table if not exists public.vote_decisions (
@@ -211,14 +211,13 @@ create table if not exists public.vote_decisions (
 alter table public.vote_decisions enable row level security;
 revoke all on public.vote_decisions from anon, authenticated;
 
--- 관리자 창에 보여줄 선정 상태
+-- 보드에 보여줄 선정 상태
 create or replace function public.vote_admin_decision(p_poll text)
 returns json
 language plpgsql stable security definer set search_path = ''
 as $$
 declare d public.vote_decisions;
 begin
-  if not public.vote_is_admin() then raise exception '관리자만 볼 수 있습니다'; end if;
   select * into d from public.vote_decisions where poll_id = p_poll;
   if not found then return json_build_object('used', false, 'active', false); end if;
   return json_build_object('used', true, 'active', d.active, 'option_id', d.option_id, 'decided_at', d.decided_at, 'revoked_at', d.revoked_at,
@@ -231,7 +230,6 @@ returns json
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  if not public.vote_is_admin() then raise exception '관리자만 선정할 수 있습니다'; end if;
   perform 1 from public.vote_polls where id = p_poll for update;   -- 동시에 두 번 눌러도 한 번만
   if not found then raise exception '투표를 찾을 수 없습니다'; end if;
   if not exists (select 1 from public.vote_polls, jsonb_array_elements(options) o where id = p_poll and o ->> 'id' = p_option) then
@@ -260,7 +258,6 @@ language plpgsql security definer set search_path = ''
 as $$
 declare d public.vote_decisions;
 begin
-  if not public.vote_is_admin() then raise exception '관리자만 해지할 수 있습니다'; end if;
   select * into d from public.vote_decisions where poll_id = p_poll for update;
   if not found or not d.active then raise exception '반영 중인 선정이 없습니다'; end if;
   delete from public.vote_stickers where id = any(d.sticker_ids);
@@ -268,21 +265,21 @@ begin
   return public.vote_admin_decision(p_poll);
 end $$;
 
--- 투표 종료: 관리자가 누르는 순간(서버 시각) 마감한다. 다시 열려면 관리자 창에서 마감 시각을 뒤로 바꾸면 된다.
+-- 투표 종료: 누르는 순간(서버 시각) 마감한다. 다시 열려면 관리자 창에서 마감 시각을 뒤로 바꾸면 된다.
 create or replace function public.vote_admin_close(p_poll text)
 returns timestamptz
 language plpgsql security definer set search_path = ''
 as $$
 declare t timestamptz;
 begin
-  if not public.vote_is_admin() then raise exception '관리자만 투표를 종료할 수 있습니다'; end if;
   update public.vote_polls set closes_at = now() where id = p_poll and (closes_at is null or closes_at > now()) returning closes_at into t;
   if t is null then raise exception '이미 마감된 투표입니다'; end if;
   return t;
 end $$;
 
-revoke all on function public.vote_admin_decision(text), public.vote_admin_decide(text, text), public.vote_admin_revoke(text), public.vote_admin_close(text) from public, anon;
-grant execute on function public.vote_admin_decision(text), public.vote_admin_decide(text, text), public.vote_admin_revoke(text), public.vote_admin_close(text) to authenticated;
+-- 재미로 하는 기능이라 로그인 없이 누구나 누를 수 있다 (보드의 '최종 결정권자' 버튼)
+revoke all on function public.vote_admin_decision(text), public.vote_admin_decide(text, text), public.vote_admin_revoke(text), public.vote_admin_close(text) from public;
+grant execute on function public.vote_admin_decision(text), public.vote_admin_decide(text, text), public.vote_admin_revoke(text), public.vote_admin_close(text) to anon, authenticated;
 
 -- 실시간 표시: 스티커와 기간 변경을 화면에 바로 보낸다
 do $$
